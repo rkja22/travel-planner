@@ -230,6 +230,18 @@ async def approval_checkpoint(ctx: Context, node_input: Any) -> AsyncIterator[Ev
         )
 
 
+@node(name="format_blocked_response")
+def format_blocked_response(node_input: Any) -> Any:
+    """Emit a clean user-facing refusal when TravelSafetyPlugin blocks a request."""
+    payload = _as_dict(node_input)
+    msg = str(
+        payload.get("user_message")
+        or "I cannot process that request. Please share your travel destination, dates, and budget."
+    )
+    yield Event(message=msg)
+    yield Event(output={"status": "blocked", "message": msg})
+
+
 @node(name="format_cancelled_response")
 def format_cancelled_response(node_input: Any) -> Any:
     """Emit a user-facing message when the traveler declines saving the itinerary."""

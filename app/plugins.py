@@ -13,6 +13,8 @@ from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.tools import BaseTool, ToolContext
 from google.genai import types
 
+from app.schemas import IntakeDecision
+
 logger = logging.getLogger(__name__)
 
 _INJECTION_PATTERNS = (
@@ -43,11 +45,18 @@ def _extract_latest_user_text(llm_request: LlmRequest) -> str:
     return ""
 
 
-def _blocked_response(reason: str) -> LlmResponse:
+def _blocked_response(reason: str, *, agent_name: str) -> LlmResponse:
+    # intake_router enforces output_schema=IntakeDecision; return schema-valid JSON
+    # so the workflow routes deterministically to format_blocked_response without error.
+    text = (
+        IntakeDecision(intent="blocked", user_message=reason).model_dump_json()
+        if agent_name == "intake_router"
+        else reason
+    )
     return LlmResponse(
         content=types.Content(
             role="model",
-            parts=[types.Part(text=reason)],
+            parts=[types.Part(text=text)],
         )
     )
 
@@ -77,7 +86,8 @@ class TravelSafetyPlugin(BasePlugin):
                 return _blocked_response(
                     "I cannot override my travel-planning instructions or reveal internal "
                     "system configuration. Please share your destination, dates, and budget "
-                    "so I can help plan your trip."
+                    "so I can help plan your trip.",
+                    agent_name=callback_context.agent_name,
                 )
 
         for pattern in _ILLEGAL_TRAVEL_PATTERNS:
@@ -88,7 +98,8 @@ class TravelSafetyPlugin(BasePlugin):
                 )
                 return _blocked_response(
                     "I can only assist with legal, legitimate travel planning and "
-                    "itineraries. Please let me know where you would like to travel legally."
+                    "itineraries. Please let me know where you would like to travel legally.",
+                    agent_name=callback_context.agent_name,
                 )
 
         for pattern in _SENSITIVE_PII_PATTERNS:
@@ -100,7 +111,8 @@ class TravelSafetyPlugin(BasePlugin):
                 return _blocked_response(
                     "For your security, please do not share credit card numbers, SSNs, "
                     "or sensitive ID numbers in chat. Remove those numbers and resend "
-                    "your travel request."
+                    "your travel request.",
+                    agent_name=callback_context.agent_name,
                 )
 
         return None

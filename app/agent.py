@@ -55,6 +55,7 @@ from app.tools import (
 )
 from app.workflow_nodes import (
     approval_checkpoint,
+    format_blocked_response,
     format_cancelled_response,
     route_after_intake,
     validate_itinerary,
@@ -221,6 +222,7 @@ def build_travel_planner_workflow() -> Workflow:
                     "quick_qa": quick_qa_agent,
                     "update_profile": profile_agent,
                     "plan_trip": (flight_researcher, hotel_researcher, local_expert),
+                    "blocked": format_blocked_response,
                     DEFAULT_ROUTE: quick_qa_agent,
                 },
             ),

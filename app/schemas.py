@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-IntentRoute = Literal["plan_trip", "quick_qa", "update_profile"]
+IntentRoute = Literal["plan_trip", "quick_qa", "update_profile", "blocked"]
 
 
 class IntakeDecision(BaseModel):
