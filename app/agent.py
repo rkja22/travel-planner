@@ -37,6 +37,7 @@ from app.memory import (
     initialize_session_state_callback,
     save_session_to_memory_callback,
 )
+from app.observability import TravelObservabilityPlugin
 from app.plugins import TravelSafetyPlugin
 from app.schemas import (
     FlightResearchResult,
@@ -248,8 +249,8 @@ def build_travel_planner_workflow() -> Workflow:
 
 root_agent = build_travel_planner_workflow()
 
-# Runner-wide plugins: safety guardrails + optional BigQuery Agent Analytics
-_plugins: list = [TravelSafetyPlugin()]
+# Runner-wide plugins: safety guardrails, OTel span enrichment, and BigQuery Analytics
+_plugins: list = [TravelSafetyPlugin(), TravelObservabilityPlugin()]
 _project_id = os.environ.get("GOOGLE_CLOUD_PROJECT")
 _dataset_id = os.environ.get("BQ_ANALYTICS_DATASET_ID", "adk_agent_analytics")
 _location = os.environ.get("GOOGLE_CLOUD_LOCATION", "us-east1")
