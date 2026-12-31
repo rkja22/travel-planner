@@ -20,6 +20,8 @@ on:
       - main
     paths:
       - 'app/**'
+      - 'mcp_server/**'
+      - 'frontend/**'
       - 'tests/**'
       - 'deployment/**'
       - 'uv.lock'
@@ -56,6 +58,8 @@ jobs:
         run: uv sync --locked
 
       - name: Run unit tests
+        env:
+          ENABLE_MCP_TOOLSET: 'false'
         run: uv run pytest tests/unit
 
       - name: Run integration tests

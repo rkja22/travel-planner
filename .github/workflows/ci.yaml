@@ -1,0 +1,70 @@
+name: CI (Lint, Unit Tests, Frontend Build & Terraform Format)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  python-quality-and-tests:
+    name: Python Lint, Typecheck & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v8.0.0
+
+      - name: Install dependencies
+        run: uv sync --frozen --dev --extra lint
+
+      - name: Run ruff lint
+        run: uv run ruff check app mcp_server frontend tests/unit tests/eval
+
+      - name: Run ty type check
+        run: uv run ty check mcp_server
+
+      - name: Run unit test suite
+        env:
+          ENABLE_MCP_TOOLSET: "false"
+        run: uv run pytest tests/unit -v
+
+  frontend-build:
+    name: React + Vite TypeScript Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install and build frontend
+        working-directory: frontend
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+  terraform-format:
+    name: Terraform Format Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check deployment/terraform/single-project/cloud_run_services.tf

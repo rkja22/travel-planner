@@ -51,6 +51,24 @@ variable "app_sa_roles" {
   ]
 }
 
+variable "mcp_server_image" {
+  description = "Container image URI for the private Cloud Run User & Trip MCP Server."
+  type        = string
+  default     = ""
+}
+
+variable "frontend_image" {
+  description = "Container image URI for the Cloud Run React + Vite Frontend BFF."
+  type        = string
+  default     = ""
+}
+
+variable "frontend_allow_unauthenticated" {
+  description = "Whether to allow public unauthenticated HTTPS access to the Cloud Run frontend."
+  type        = bool
+  default     = false
+}
+
 variable "agent_framework" {
   description = "Framework label on the Agent Runtime deployment. The Google Cloud console reads it to pick a playground; override it when the container is not an ADK app."
   type        = string
@@ -71,4 +89,22 @@ variable "agent_identity_roles" {
     "roles/bigquery.dataOwner",
     "roles/bigquery.jobUser",
   ]
+}
+
+variable "mcp_server_image" {
+  description = "Container image URI for the private Cloud Run User & Trip MCP Server."
+  type        = string
+  default     = ""
+}
+
+variable "frontend_image" {
+  description = "Container image URI for the Cloud Run React + Vite Frontend BFF."
+  type        = string
+  default     = ""
+}
+
+variable "frontend_allow_unauthenticated" {
+  description = "Whether to allow public unauthenticated HTTPS access to the Cloud Run frontend."
+  type        = bool
+  default     = false
 }

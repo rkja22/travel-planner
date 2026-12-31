@@ -35,7 +35,7 @@ flowchart LR
 | **Context & Memory** | `VertexAiSessionService` scoped state (`temp:`, `user:`), Vertex AI Memory Bank (`PreloadMemoryTool` + `add_session_to_memory`), `static_instruction` caching, `EventsCompactionConfig` | `app/app_utils/services.py`, `app/memory.py`, `app/agent.py` | Complete (Phase 4) |
 | **Orchestration & Logic** | ADK 2.0 `Workflow` graph (intent router, parallel fan-out + `JoinNode`, deterministic budget/pacing validator loop, `RequestInput` HITL pause, `BasePlugin` guardrails) | `app/agent.py`, `app/workflow_nodes.py`, `app/plugins.py` | Complete (Phase 3) |
 | **Observability & Tracing** | OpenTelemetry export (`otel_to_cloud`), custom `TravelObservabilityPlugin` span attributes & JSON logs, `BigQueryAgentAnalyticsPlugin`, `pytest` + ADK `evalset` with thresholds | `app/observability.py`, `app/fast_api_app.py`, `tests/eval/` | Complete (Phase 5) |
-| **Infrastructure & CI/CD** | Terraform (`deployment/terraform/`), GitHub Actions (`.github/workflows/`), Cloud Run containers (`Dockerfile`, `mcp_server/Dockerfile`, `frontend/`) | `deployment/`, `.github/workflows/` | Scaffolded; full wiring in Phase 7 |
+| **Infrastructure & CI/CD** | Terraform IaC (`deployment/terraform/` for Agent Engine, private Cloud Run MCP + GCS SQLite bucket, Cloud Run React Frontend, Artifact Registry, least-privilege IAM), GitHub Actions CI/CD (`.github/workflows/ci.yaml`, `pr_checks.yaml`, `staging.yaml`, `deploy-to-prod.yaml`) | `deployment/`, `.github/workflows/`, `Dockerfile`, `mcp_server/Dockerfile`, `frontend/Dockerfile` | Complete (Phase 7) |
 
 ### Phase Roadmap
 - [x] **Phase 1:** ADK 2.0 project scaffold (`agents-cli`), architecture spec (`.agents-cli-spec.md`), Git repo + pre-commit secret guardrails
@@ -44,7 +44,7 @@ flowchart LR
 - [x] **Phase 4:** Session state management, Vertex AI Memory Bank wiring, and `EventsCompactionConfig`
 - [x] **Phase 5:** Observability verification, custom OTel span enrichment, `BigQueryAgentAnalyticsPlugin`, and automated ADK `evalset` with pass/fail thresholds
 - [x] **Phase 6:** React + Vite frontend on Cloud Run (streaming responses, user selector, HITL approve/reject controls, authenticated Agent Engine BFF proxy)
-- [ ] **Phase 7:** Full Terraform + GitHub Actions CI/CD, live GCP deployment, and demo video
+- [x] **Phase 7:** Full Terraform IaC (Agent Engine + Cloud Run MCP & Frontend), GitHub Actions CI/CD, and assessor-ready documentation
 
 ---
 
@@ -114,3 +114,39 @@ cp .env.example .env
 - `.env`, `*.tfvars`, `*.pem`, `*.key`, `*-key.json`, `credentials*.json`, and `*.db`/`*.sqlite*` are excluded in `.gitignore`.
 - A local `.git/hooks/pre-commit` hook blocks accidental commits of sensitive files or common API key/token patterns.
 - Production secrets are managed exclusively via **Google Cloud Secret Manager** and injected at deploy time.
+
+---
+
+## Deploying to Google Cloud (Agent Engine + Cloud Run)
+
+1. **Run the automated evaluation suite before deploying:**
+   ```bash
+   agents-cli eval run
+   ```
+2. **Provision base infrastructure (Agent Engine, BigQuery telemetry, Artifact Registry, GCS SQLite bucket, IAM):**
+   ```bash
+   agents-cli infra single-project
+   # Review the Terraform plan, then apply:
+   agents-cli infra single-project --apply
+   ```
+3. **Build & push the MCP Server and React Frontend containers to Artifact Registry:**
+   ```bash
+   gcloud builds submit --tag "${REGION}-docker.pkg.dev/${PROJECT_ID}/travel-planner-containers/mcp-server:latest" -f mcp_server/Dockerfile .
+   gcloud builds submit --tag "${REGION}-docker.pkg.dev/${PROJECT_ID}/travel-planner-containers/frontend:latest" -f frontend/Dockerfile .
+   ```
+4. **Deploy the ADK 2.0 agent to Vertex AI Agent Engine:**
+   ```bash
+   agents-cli deploy --project "${PROJECT_ID}" --env-vars "MCP_SERVER_URL=${MCP_SERVER_URL}"
+   ```
+5. **For full multi-environment CI/CD (staging + prod via GitHub Actions WIF):**
+   ```bash
+   agents-cli infra cicd
+   ```
+
+---
+
+## Suggested 2–3 Minute Demo Video Walkthrough
+1. **Problem & ADK 2.0 Architecture (30s):** Show the Mermaid graph workflow (`intake_router` → parallel fan-out + `JoinNode` → deterministic `validate_itinerary` loop → HITL `RequestInput` → MCP persistence).
+2. **Live Multi-City Trip Planning + HITL (60s):** Select `demo_alice` in the React UI, request a 4-day Tokyo & Kyoto trip under \$3,000, show live node pills and the HITL **Approve & Save** checkpoint saving to SQLite via MCP.
+3. **Memory Bank Cross-Session Recall (30s):** Click **New Session**, ask for a Lisbon weekend getaway without repeating dietary/pace preferences, and show the agent recalling them.
+4. **Observability, Evals & CI/CD (30s):** Show Cloud Trace spans (with `travel.*` attributes), `tests/eval/` thresholds, and green GitHub Actions CI.

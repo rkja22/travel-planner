@@ -22,6 +22,7 @@ locals {
 
   services = [
     "aiplatform.googleapis.com",
+    "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com",
     "run.googleapis.com",
     "bigquery.googleapis.com",
