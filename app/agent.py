@@ -1,4 +1,3 @@
-# ruff: noqa
 # Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,74 +12,225 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import datetime
-from zoneinfo import ZoneInfo
+"""ADK 2.0 Graph Workflow definition for the Travel Planner Agent."""
+
+from __future__ import annotations
+
+import logging
+import os
 
 from google.adk.agents import Agent
-from google.adk.apps import App
+from google.adk.apps import App, ResumabilityConfig
 from google.adk.models import Gemini
-from google.genai import types
-import logging
 from google.adk.plugins.bigquery_agent_analytics_plugin import (
     BigQueryAgentAnalyticsPlugin,
     BigQueryLoggerConfig,
 )
+from google.adk.workflow import DEFAULT_ROUTE, START, JoinNode, RetryConfig, Workflow
 from google.cloud import bigquery
+from google.genai import types
 
+from app.plugins import TravelSafetyPlugin
+from app.schemas import (
+    FlightResearchResult,
+    HotelResearchResult,
+    IntakeDecision,
+    LocalResearchResult,
+    TripItinerary,
+)
+from app.tools import (
+    create_user_mcp_toolset,
+    create_web_research_tool,
+    get_weather_forecast,
+    search_flights,
+    search_hotels,
+)
+from app.workflow_nodes import (
+    approval_checkpoint,
+    format_cancelled_response,
+    route_after_intake,
+    validate_itinerary,
+)
 
 MODEL = "gemini-4-hydrogen"
 
 
-def get_weather(query: str) -> str:
-    """Simulates a web search. Use it get information on weather.
-
-    Args:
-        query: A string containing the location to get weather information for.
-
-    Returns:
-        A string with the simulated weather information for the queried location.
-    """
-    if "sf" in query.lower() or "san francisco" in query.lower():
-        return "It's 60 degrees and foggy."
-    return "It's 90 degrees and sunny."
-
-
-def get_current_time(query: str) -> str:
-    """Simulates getting the current time for a city.
-
-    Args:
-        city: The name of the city to get the current time for.
-
-    Returns:
-        A string with the current time information.
-    """
-    if "sf" in query.lower() or "san francisco" in query.lower():
-        tz_identifier = "America/Los_Angeles"
-    else:
-        return f"Sorry, I don't have timezone information for query: {query}."
-
-    tz = ZoneInfo(tz_identifier)
-    now = datetime.datetime.now(tz)
-    return f"The current time for query {query} is {now.strftime('%Y-%m-%d %H:%M:%S %Z%z')}"
-
-
-root_agent = Agent(
-    # Keep in sync with create_params.root_agent_name in agents-cli-manifest.yaml:
-    # telemetry reports this name as gen_ai.agent.name, and agents-cli reports the
-    # manifest's value. Renaming the agent only here makes the two disagree, and
-    # anything selecting traces by name stops finding this agent's.
-    name="travel_planner",
-    model=Gemini(
+def _make_model() -> Gemini:
+    return Gemini(
         model=MODEL,
         retry_options=types.HttpRetryOptions(attempts=3),
-    ),
-    instruction="You are a helpful AI assistant designed to provide accurate and useful information.",
-    tools=[get_weather, get_current_time],
-)
-import os
+    )
 
-# Initialize BigQuery Analytics
-_plugins = []
+
+def _optional_mcp_tools() -> list:
+    toolset = create_user_mcp_toolset()
+    return [toolset] if toolset is not None else []
+
+
+def build_travel_planner_workflow() -> Workflow:
+    """Build the ADK 2.0 Graph Workflow for end-to-end travel planning."""
+    intake_router = Agent(
+        name="intake_router",
+        model=_make_model(),
+        static_instruction=(
+            "You are the intake coordinator for a personalized travel planner. "
+            "Classify the user's request into one of three intents:\n"
+            "- 'plan_trip': user wants a multi-day itinerary or trip plan.\n"
+            "- 'update_profile': user wants to view/update travel preferences or saved trips.\n"
+            "- 'quick_qa': general travel question (weather, visas, rail passes, single tip).\n\n"
+            "If the User MCP tools are available, call get_user_profile for the user's ID "
+            "(default 'demo_alice' if not stated) to prefill home_airport, travel_pace, "
+            "budget, and dietary/hotel preferences. Return a structured IntakeDecision."
+        ),
+        tools=_optional_mcp_tools(),
+        output_schema=IntakeDecision,
+        output_key="intake_decision",
+    )
+
+    quick_qa_agent = Agent(
+        name="quick_qa_agent",
+        model=_make_model(),
+        static_instruction=(
+            "You are a concise, knowledgeable travel advisor. Answer the traveler's "
+            "question directly using get_weather_forecast or web_research_agent when "
+            "helpful. Keep answers practical, accurate, and easy to scan."
+        ),
+        tools=[get_weather_forecast, create_web_research_tool(_make_model())],
+    )
+
+    profile_agent = Agent(
+        name="profile_agent",
+        model=_make_model(),
+        static_instruction=(
+            "You manage traveler profiles and saved trip history using the User MCP "
+            "tools (get_user_profile, upsert_user_preferences, list_saved_trips, "
+            "delete_saved_trip). Always confirm clearly what was retrieved or updated."
+        ),
+        tools=_optional_mcp_tools(),
+    )
+
+    flight_researcher = Agent(
+        name="flight_researcher",
+        model=_make_model(),
+        static_instruction=(
+            "You are a flight specialist. Read the trip request (origin, destinations, "
+            "start_date, end_date, travelers, budget_usd) and call search_flights for "
+            "the primary destination (or each leg if multi-city). Pick the best value "
+            "option that leaves room in the total budget for hotels and activities, and "
+            "return a structured FlightResearchResult."
+        ),
+        tools=[search_flights],
+        output_schema=FlightResearchResult,
+        output_key="flight_research",
+    )
+
+    hotel_researcher = Agent(
+        name="hotel_researcher",
+        model=_make_model(),
+        static_instruction=(
+            "You are a hospitality specialist. Read the trip request (destinations, "
+            "start_date, end_date, budget_usd, preferences_summary) and call "
+            "search_hotels for each destination city, splitting nights across cities "
+            "for multi-city trips. Match the traveler's preferred style while staying "
+            "budget-conscious, and return a structured HotelResearchResult."
+        ),
+        tools=[search_hotels],
+        output_schema=HotelResearchResult,
+        output_key="hotel_research",
+    )
+
+    local_expert = Agent(
+        name="local_expert",
+        model=_make_model(),
+        static_instruction=(
+            "You are a local destination & weather specialist. For every destination "
+            "in the trip request, call get_weather_forecast and use web_research_agent "
+            "for fresh local attractions, neighborhoods, and dining spots matching the "
+            "traveler's dietary preferences. Return a structured LocalResearchResult "
+            "with realistic activities & food cost estimates."
+        ),
+        tools=[get_weather_forecast, create_web_research_tool(_make_model())],
+        output_schema=LocalResearchResult,
+        output_key="local_research",
+    )
+
+    research_join = JoinNode(name="research_join")
+
+    itinerary_synthesizer = Agent(
+        name="itinerary_synthesizer",
+        model=_make_model(),
+        static_instruction=(
+            "You are an expert travel itinerary architect. Synthesize the joined "
+            "flight, hotel, and local research into a cohesive, realistic day-by-day "
+            "TripItinerary. Respect the traveler's pace, dietary needs, and total "
+            "budget. Ensure total_estimated_cost_usd equals flight_cost_usd + "
+            "hotel_cost_usd + activities_food_cost_usd and stays at or below budget_usd."
+        ),
+        instruction=(
+            "Trip request context: {trip_request?}\n"
+            "Validator feedback (if revising): {validation_feedback?}"
+        ),
+        output_schema=TripItinerary,
+        output_key="draft_itinerary",
+    )
+
+    trip_saver_agent = Agent(
+        name="trip_saver_agent",
+        model=_make_model(),
+        static_instruction=(
+            "The traveler has explicitly approved the itinerary. Call save_itinerary "
+            "via the User MCP toolset using the itinerary details provided, then reply "
+            "with a clear confirmation including the saved trip_id, title, dates, and "
+            "estimated total cost."
+        ),
+        tools=_optional_mcp_tools(),
+    )
+
+    # Keep name in sync with create_params.root_agent_name in agents-cli-manifest.yaml:
+    # telemetry reports this name as gen_ai.agent.name.
+    return Workflow(
+        name="travel_planner",
+        retry_config=RetryConfig(max_attempts=3, initial_delay=1.0, max_delay=10.0),
+        edges=[
+            (START, intake_router),
+            (intake_router, route_after_intake),
+            # Conditional intent routing (ADK 2.15+ route dict)
+            (
+                route_after_intake,
+                {
+                    "quick_qa": quick_qa_agent,
+                    "update_profile": profile_agent,
+                    "plan_trip": (flight_researcher, hotel_researcher, local_expert),
+                    DEFAULT_ROUTE: quick_qa_agent,
+                },
+            ),
+            # Fan-in join -> synthesize -> deterministic validation loop
+            ((flight_researcher, hotel_researcher, local_expert), research_join),
+            (research_join, itinerary_synthesizer),
+            (itinerary_synthesizer, validate_itinerary),
+            (
+                validate_itinerary,
+                {
+                    "revise": itinerary_synthesizer,
+                    "approve": approval_checkpoint,
+                },
+            ),
+            # HITL checkpoint -> save or cancel
+            (
+                approval_checkpoint,
+                {
+                    "save": trip_saver_agent,
+                    "cancelled": format_cancelled_response,
+                },
+            ),
+        ],
+    )
+
+
+root_agent = build_travel_planner_workflow()
+
+# Runner-wide plugins: safety guardrails + optional BigQuery Agent Analytics
+_plugins: list = [TravelSafetyPlugin()]
 _project_id = os.environ.get("GOOGLE_CLOUD_PROJECT")
 _dataset_id = os.environ.get("BQ_ANALYTICS_DATASET_ID", "adk_agent_analytics")
 _location = os.environ.get("GOOGLE_CLOUD_LOCATION", "us-east1")
@@ -102,10 +252,11 @@ if _project_id:
             )
         )
     except Exception as e:
-        logging.warning(f"Failed to initialize BigQuery Analytics: {e}")
+        logging.warning("Failed to initialize BigQuery Analytics: %s", e)
 
 app = App(
     root_agent=root_agent,
     name="app",
+    resumability_config=ResumabilityConfig(is_resumable=True),
     plugins=_plugins,
 )

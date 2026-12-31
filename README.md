@@ -31,16 +31,16 @@ flowchart LR
 
 | Evaluation Criterion | Target Design | Repo Location | Status |
 |---|---|---|---|
-| **Tool & Interface Design** | SQLite-backed FastMCP Streamable HTTP server (`mcp_server/`), typed Pydantic I/O, structured error dicts, sandbox travel tools + isolated `google_search` `AgentTool` | `mcp_server/`, `app/tools.py` | MCP Server complete; travel tools in Phase 3 |
+| **Tool & Interface Design** | SQLite-backed FastMCP Streamable HTTP server (`mcp_server/`), typed Pydantic I/O, structured error dicts, sandbox travel tools + isolated `google_search` `AgentTool` | `mcp_server/`, `app/tools.py`, `app/schemas.py` | Complete (Phases 2–3) |
 | **Context & Memory** | `VertexAiSessionService` scoped state (`temp:`, `user:`), Vertex AI Memory Bank, `static_instruction` caching, `EventsCompactionConfig` | `app/app_utils/services.py`, `app/agent.py` | Planned (Phase 4) |
-| **Orchestration & Logic** | ADK 2.0 `Workflow` graph (intent router, parallel fan-out + `JoinNode`, deterministic budget/pacing validator loop, `RequestInput` HITL pause, `BasePlugin` guardrails) | `app/agent.py`, `app/plugins.py` | Planned (Phase 3) |
+| **Orchestration & Logic** | ADK 2.0 `Workflow` graph (intent router, parallel fan-out + `JoinNode`, deterministic budget/pacing validator loop, `RequestInput` HITL pause, `BasePlugin` guardrails) | `app/agent.py`, `app/workflow_nodes.py`, `app/plugins.py` | Complete (Phase 3) |
 | **Observability & Tracing** | OpenTelemetry export (`otel_to_cloud`), `BigQueryAgentAnalyticsPlugin`, `pytest` + ADK `evalset` with thresholds | `app/fast_api_app.py`, `tests/eval/` | Scaffolded; evals in Phase 5 |
 | **Infrastructure & CI/CD** | Terraform (`deployment/terraform/`), GitHub Actions (`.github/workflows/`), Cloud Run containers (`Dockerfile`, `mcp_server/Dockerfile`, `frontend/`) | `deployment/`, `.github/workflows/` | Scaffolded; full wiring in Phase 7 |
 
 ### Phase Roadmap
 - [x] **Phase 1:** ADK 2.0 project scaffold (`agents-cli`), architecture spec (`.agents-cli-spec.md`), Git repo + pre-commit secret guardrails
 - [x] **Phase 2:** SQLite-backed User & Trip FastMCP Streamable HTTP server (`mcp_server/`), Cloud Run `Dockerfile`, and unit/protocol test suite
-- [ ] **Phase 3:** ADK 2.0 Graph `Workflow` core agent, deterministic travel tools, `McpToolset` wiring, and `BasePlugin` safety guardrails
+- [x] **Phase 3:** ADK 2.0 Graph `Workflow` core agent, deterministic travel tools, `McpToolset` wiring, and `BasePlugin` safety guardrails
 - [ ] **Phase 4:** Session state management, Vertex AI Memory Bank wiring, and `EventsCompactionConfig`
 - [ ] **Phase 5:** Observability verification, `BigQueryAgentAnalyticsPlugin`, and automated ADK `evalset` with pass/fail thresholds
 - [ ] **Phase 6:** React + Vite frontend on Cloud Run (streaming responses, user selector, HITL approve/reject controls)
