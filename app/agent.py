@@ -21,15 +21,22 @@ import os
 
 from google.adk.agents import Agent
 from google.adk.apps import App, ResumabilityConfig
+from google.adk.apps.app import EventsCompactionConfig
+from google.adk.apps.llm_event_summarizer import LlmEventSummarizer
 from google.adk.models import Gemini
 from google.adk.plugins.bigquery_agent_analytics_plugin import (
     BigQueryAgentAnalyticsPlugin,
     BigQueryLoggerConfig,
 )
+from google.adk.tools.preload_memory_tool import PreloadMemoryTool
 from google.adk.workflow import DEFAULT_ROUTE, START, JoinNode, RetryConfig, Workflow
 from google.cloud import bigquery
 from google.genai import types
 
+from app.memory import (
+    initialize_session_state_callback,
+    save_session_to_memory_callback,
+)
 from app.plugins import TravelSafetyPlugin
 from app.schemas import (
     FlightResearchResult,
@@ -78,11 +85,13 @@ def build_travel_planner_workflow() -> Workflow:
             "- 'plan_trip': user wants a multi-day itinerary or trip plan.\n"
             "- 'update_profile': user wants to view/update travel preferences or saved trips.\n"
             "- 'quick_qa': general travel question (weather, visas, rail passes, single tip).\n\n"
-            "If the User MCP tools are available, call get_user_profile for the user's ID "
-            "(default 'demo_alice' if not stated) to prefill home_airport, travel_pace, "
-            "budget, and dietary/hotel preferences. Return a structured IntakeDecision."
+            "Use recalled memories (from PreloadMemoryTool) and, if User MCP tools are "
+            "available, call get_user_profile for the user's ID (default 'demo_alice' if "
+            "not stated) to prefill home_airport, travel_pace, budget, and dietary/hotel "
+            "preferences. Return a structured IntakeDecision."
         ),
-        tools=_optional_mcp_tools(),
+        tools=[PreloadMemoryTool(), *_optional_mcp_tools()],
+        before_agent_callback=initialize_session_state_callback,
         output_schema=IntakeDecision,
         output_key="intake_decision",
     )
@@ -92,10 +101,16 @@ def build_travel_planner_workflow() -> Workflow:
         model=_make_model(),
         static_instruction=(
             "You are a concise, knowledgeable travel advisor. Answer the traveler's "
-            "question directly using get_weather_forecast or web_research_agent when "
-            "helpful. Keep answers practical, accurate, and easy to scan."
+            "question directly using recalled preferences, get_weather_forecast, or "
+            "web_research_agent when helpful. Keep answers practical, accurate, and "
+            "easy to scan."
         ),
-        tools=[get_weather_forecast, create_web_research_tool(_make_model())],
+        tools=[
+            PreloadMemoryTool(),
+            get_weather_forecast,
+            create_web_research_tool(_make_model()),
+        ],
+        after_agent_callback=save_session_to_memory_callback,
     )
 
     profile_agent = Agent(
@@ -107,6 +122,7 @@ def build_travel_planner_workflow() -> Workflow:
             "delete_saved_trip). Always confirm clearly what was retrieved or updated."
         ),
         tools=_optional_mcp_tools(),
+        after_agent_callback=save_session_to_memory_callback,
     )
 
     flight_researcher = Agent(
@@ -161,15 +177,17 @@ def build_travel_planner_workflow() -> Workflow:
         model=_make_model(),
         static_instruction=(
             "You are an expert travel itinerary architect. Synthesize the joined "
-            "flight, hotel, and local research into a cohesive, realistic day-by-day "
-            "TripItinerary. Respect the traveler's pace, dietary needs, and total "
-            "budget. Ensure total_estimated_cost_usd equals flight_cost_usd + "
-            "hotel_cost_usd + activities_food_cost_usd and stays at or below budget_usd."
+            "flight, hotel, and local research—along with any recalled long-term "
+            "traveler memories—into a cohesive, realistic day-by-day TripItinerary. "
+            "Respect the traveler's pace, dietary needs, and total budget. Ensure "
+            "total_estimated_cost_usd equals flight_cost_usd + hotel_cost_usd + "
+            "activities_food_cost_usd and stays at or below budget_usd."
         ),
         instruction=(
             "Trip request context: {trip_request?}\n"
             "Validator feedback (if revising): {validation_feedback?}"
         ),
+        tools=[PreloadMemoryTool()],
         output_schema=TripItinerary,
         output_key="draft_itinerary",
     )
@@ -184,6 +202,7 @@ def build_travel_planner_workflow() -> Workflow:
             "estimated total cost."
         ),
         tools=_optional_mcp_tools(),
+        after_agent_callback=save_session_to_memory_callback,
     )
 
     # Keep name in sync with create_params.root_agent_name in agents-cli-manifest.yaml:
@@ -258,5 +277,10 @@ app = App(
     root_agent=root_agent,
     name="app",
     resumability_config=ResumabilityConfig(is_resumable=True),
+    events_compaction_config=EventsCompactionConfig(
+        token_threshold=32000,
+        event_retention_size=5,
+        summarizer=LlmEventSummarizer(llm=Gemini(model="gemini-3.5-flash-lite")),
+    ),
     plugins=_plugins,
 )

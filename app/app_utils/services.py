@@ -30,6 +30,7 @@ from google.adk.cli.utils.service_factory import create_session_service_from_opt
 
 SESSION_SERVICE_URI = "shared://session"
 ARTIFACT_SERVICE_URI = "shared://artifact"
+MEMORY_SERVICE_URI = "shared://memory"
 
 _AGENT_DIR = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -67,6 +68,48 @@ def get_artifact_service():
     return InMemoryArtifactService()
 
 
+@functools.cache
+def get_memory_service():
+    """Process-wide long-term memory service shared across all serving surfaces.
+
+    Resolution order:
+    1. Explicit ``MEMORY_SERVICE_URI`` env var (e.g. ``sqlite:///...`` or ``agentengine://...``).
+    2. Vertex AI Memory Bank when running on Agent Engine (``GOOGLE_CLOUD_AGENT_ENGINE_ID``).
+    3. Local persistent ``SqliteMemoryService`` when ``LOCAL_MEMORY_DB_PATH`` is set.
+    4. ``InMemoryMemoryService`` fallback for local tests and CI.
+    """
+    if uri := os.environ.get("MEMORY_SERVICE_URI"):
+        if uri.startswith("sqlite:///"):
+            from google.adk.memory import SqliteMemoryService
+
+            return SqliteMemoryService(db_path=uri.removeprefix("sqlite:///"))
+        return _registry.create_memory_service(uri)
+
+    if agent_engine_id := os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_ID"):
+        from google.adk.memory import VertexAiMemoryBankService
+
+        # Memory Bank is regional; avoid falling back to GOOGLE_CLOUD_LOCATION="global".
+        raw_loc = os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION") or os.environ.get(
+            "GOOGLE_CLOUD_LOCATION"
+        )
+        location = raw_loc if raw_loc and raw_loc.lower() != "global" else "us-east1"
+        return VertexAiMemoryBankService(
+            project=os.environ.get("GOOGLE_CLOUD_PROJECT"),
+            location=location,
+            agent_engine_id=agent_engine_id,
+        )
+
+    if local_db := os.environ.get("LOCAL_MEMORY_DB_PATH"):
+        from google.adk.memory import SqliteMemoryService
+
+        return SqliteMemoryService(db_path=local_db)
+
+    from google.adk.memory import InMemoryMemoryService
+
+    return InMemoryMemoryService()
+
+
 _registry = get_service_registry()
 _registry.register_session_service("shared", lambda uri, **kw: get_session_service())
 _registry.register_artifact_service("shared", lambda uri, **kw: get_artifact_service())
+_registry.register_memory_service("shared", lambda uri, **kw: get_memory_service())
