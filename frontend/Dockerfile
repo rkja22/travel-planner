@@ -22,6 +22,7 @@ RUN pip install --no-cache-dir \
     "google-auth>=2.35.0" \
     "httpx>=0.27.0" \
     "pydantic>=2.10.0,<3.0.0" \
+    "requests>=2.32.0" \
     "uvicorn>=0.32.0"
 
 COPY frontend/__init__.py frontend/server.py ./frontend/
