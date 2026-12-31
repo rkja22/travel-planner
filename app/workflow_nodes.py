@@ -195,6 +195,7 @@ async def approval_checkpoint(ctx: Context, node_input: Any) -> AsyncIterator[Ev
 
     if "approve_itinerary" not in ctx.resume_inputs:
         preview = _format_itinerary_preview(itinerary, violations)
+        yield Event(message=preview)
         yield RequestInput(
             interrupt_id="approve_itinerary",
             message=preview,
