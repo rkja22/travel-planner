@@ -43,7 +43,7 @@ flowchart LR
 - [x] **Phase 3:** ADK 2.0 Graph `Workflow` core agent, deterministic travel tools, `McpToolset` wiring, and `BasePlugin` safety guardrails
 - [x] **Phase 4:** Session state management, Vertex AI Memory Bank wiring, and `EventsCompactionConfig`
 - [x] **Phase 5:** Observability verification, custom OTel span enrichment, `BigQueryAgentAnalyticsPlugin`, and automated ADK `evalset` with pass/fail thresholds
-- [ ] **Phase 6:** React + Vite frontend on Cloud Run (streaming responses, user selector, HITL approve/reject controls)
+- [x] **Phase 6:** React + Vite frontend on Cloud Run (streaming responses, user selector, HITL approve/reject controls, authenticated Agent Engine BFF proxy)
 - [ ] **Phase 7:** Full Terraform + GitHub Actions CI/CD, live GCP deployment, and demo video
 
 ---
@@ -63,6 +63,10 @@ travel-planner/
 │   ├── models.py              # Pydantic v2 user & itinerary schemas
 │   ├── server.py              # FastMCP Streamable HTTP (/mcp) + /health
 │   └── Dockerfile             # Non-root Python 3.11 container for Cloud Run
+├── frontend/                  # React + Vite SPA + Cloud Run FastAPI BFF proxy
+│   ├── src/                   # React TypeScript UI (streaming chat, HITL approval, user switcher)
+│   ├── server.py              # Authenticated BFF proxy (Agent Engine ADC or local ADK HTTP)
+│   └── Dockerfile             # Multi-stage Node 20 -> Python 3.11 non-root Cloud Run container
 ├── deployment/                # Terraform IaC (single-project & CI/CD)
 ├── .github/workflows/         # GitHub Actions (PR checks, staging, prod deploy)
 ├── tests/                     # Unit, integration, load, and ADK eval suites
