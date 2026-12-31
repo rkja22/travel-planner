@@ -48,6 +48,7 @@ variable "app_sa_roles" {
     "roles/serviceusage.serviceUsageConsumer",
     "roles/bigquery.dataOwner",
     "roles/bigquery.jobUser",
+    "roles/dlp.user",
   ]
 }
 
@@ -88,6 +89,7 @@ variable "agent_identity_roles" {
     "roles/cloudtrace.agent",
     "roles/bigquery.dataOwner",
     "roles/bigquery.jobUser",
+    "roles/dlp.user",
   ]
 }
 

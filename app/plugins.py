@@ -13,6 +13,7 @@ from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.tools import BaseTool, ToolContext
 from google.genai import types
 
+from app.pii_redactor import get_pii_redactor
 from app.schemas import IntakeDecision
 
 logger = logging.getLogger(__name__)
@@ -105,7 +106,7 @@ class TravelSafetyPlugin(BasePlugin):
         for pattern in _SENSITIVE_PII_PATTERNS:
             if pattern.search(user_text):
                 logger.warning(
-                    "Blocked sensitive PII/payment data in agent=%s",
+                    "Blocked high-risk payment/SSN data in agent=%s",
                     callback_context.agent_name,
                 )
                 return _blocked_response(
@@ -115,6 +116,34 @@ class TravelSafetyPlugin(BasePlugin):
                     agent_name=callback_context.agent_name,
                 )
 
+        # Actively redact non-blocking PII (emails, phone numbers, passports) via Cloud DLP
+        # before the prompt reaches the model or session state.
+        redactor = get_pii_redactor()
+        if llm_request.contents:
+            for content in llm_request.contents:
+                if content.role == "user" and content.parts:
+                    for part in content.parts:
+                        if getattr(part, "text", None):
+                            res = redactor.redact_text(str(part.text))
+                            if res.was_redacted:
+                                part.text = res.text
+
+        return None
+
+    async def before_tool_callback(
+        self,
+        *,
+        tool: BaseTool,
+        tool_args: dict[str, Any],
+        tool_context: ToolContext,
+    ) -> dict[str, Any] | None:
+        """Actively redact PII from tool arguments before persisting to storage."""
+        del tool_context
+        if tool.name == "save_itinerary" and isinstance(tool_args, dict):
+            redactor = get_pii_redactor()
+            for field in ("title", "summary"):
+                if isinstance(tool_args.get(field), str):
+                    tool_args[field] = redactor.redact_text(tool_args[field]).text
         return None
 
     async def on_tool_error_callback(

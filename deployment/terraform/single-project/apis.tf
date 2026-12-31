@@ -24,6 +24,7 @@ locals {
     "aiplatform.googleapis.com",
     "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com",
+    "dlp.googleapis.com",
     "run.googleapis.com",
     "bigquery.googleapis.com",
     "iam.googleapis.com",
